@@ -1,0 +1,23 @@
+services:
+  analytics-db:
+    image: postgres:18.7-bookworm
+    pull_policy: never
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/analytics_admin_password
+    secrets:
+      - analytics_admin_password
+    ports:
+      - "127.0.0.1:${ANALYTICS_COMPOSE_DB_PORT:-15436}:5432"
+    volumes:
+      - analytics-data:/var/lib/postgresql
+    networks:
+      - database
+secrets:
+  analytics_admin_password:
+    file: ${ANALYTICS_COMPOSE_ADMIN_PASSWORD_FILE:?Set an approved disposable database admin password file}
+volumes:
+  analytics-data:
+networks:
+  database:
