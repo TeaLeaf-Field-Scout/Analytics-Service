@@ -2,6 +2,7 @@ import { ReportError, type ReportQueryDto } from './report-query.js';
 
 export const REPORT_READ_PERMISSION = 'analytics.report.read_scoped';
 export const ESTATE_EXPORT_PERMISSION = 'analytics.estate.export_scoped';
+export const MAX_AUTHORIZED_PAIRS = 100;
 
 export interface AuthorizedPair {
   readonly estateId: string;
@@ -50,6 +51,8 @@ export function pairAllowsDivision(
 export function validateExactPairs(value: unknown, catalogue: PairCatalogue): readonly AuthorizedPair[] {
   if (!Array.isArray(value)) throw unavailable();
   if (value.length === 0) throw denied();
+  // Enforce the cap strictly on raw evaluator output BEFORE deduplication.
+  if (value.length > MAX_AUTHORIZED_PAIRS) throw unavailable();
 
   const pairs = new Map<string, AuthorizedPair>();
   for (const entry of value) {

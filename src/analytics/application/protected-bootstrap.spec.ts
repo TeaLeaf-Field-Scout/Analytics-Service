@@ -34,6 +34,14 @@ describe('Protected bootstrap selection', () => {
     expect(listen).toHaveBeenCalledExactlyOnceWith('3100', '127.0.0.1');
   }, 15_000);
 
+  it('defaults HTTP fallback port to 3100 when PORT is unset', async () => {
+    vi.stubEnv('PORT', undefined);
+    const { ExactDashboardModule } = await import('../exact-dashboard.module.js');
+    await import('../../main.js');
+    expect(create).toHaveBeenCalledExactlyOnceWith(ExactDashboardModule);
+    expect(listen).toHaveBeenCalledExactlyOnceWith(3100, '127.0.0.1');
+  }, 15_000);
+
   it('selects the cumulative module and binds it to loopback only', async () => {
     vi.stubEnv('ANALYTICS_SYNTHETIC_EXACT_DASHBOARD', 'false');
     vi.stubEnv('ANALYTICS_SYNTHETIC_EXACT_REPORTING', 'true');

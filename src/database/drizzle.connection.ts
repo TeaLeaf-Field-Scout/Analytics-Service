@@ -132,6 +132,16 @@ export class DrizzleConnection implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async ping(): Promise<boolean> {
+    if (!this.active) return false;
+    try {
+      await this.active.query('SELECT 1');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async onModuleDestroy(): Promise<void> {
     const active = this.active;
     this.active = undefined;

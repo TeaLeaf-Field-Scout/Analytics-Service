@@ -27,7 +27,7 @@ async function bootstrap() {
       app.use(protectedReportingIngress(exportsEnabled));
     }
     app.enableShutdownHooks();
-    await app.listen(process.env.PORT ?? 3000, '127.0.0.1');
+    await app.listen(process.env.PORT ?? 3100, '127.0.0.1');
     return;
   }
 
@@ -46,7 +46,7 @@ async function bootstrap() {
   app.use(estateExportPath, parseExportBody);
   app.enableShutdownHooks();
   const docsEnabled = configureSwagger(app, process.env);
-  const port = process.env.PORT ?? 3000;
+  const port = process.env.PORT ?? 3100;
   if (docsEnabled || process.env.ANALYTICS_DATA_SOURCE === 'postgres') {
     await app.listen(port, '127.0.0.1');
   } else {
