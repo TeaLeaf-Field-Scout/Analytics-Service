@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { SharedWireEnvelope } from './durable-event-inbox.js';
 import {
+  CASES_G4_CONTRACT_STATUS,
+  CASES_OUTBOX_DEFAULT_LIMIT,
+  CASES_OUTBOX_MAX_LIMIT,
   IsolatedUpstreamReconciliationProjector,
   PROHIBITED_CAPTURE_FIELDS,
   UPSTREAM_CONTRACT_STATUS,
+  buildCasesOutboxPullQuery,
+  resolveHistoricalDiseaseLabel,
   selectPrimaryDiagnosis,
+  validateCasesOutboxPullPage,
+  validateUnpaginatedCatalogDiseases,
 } from './upstream-contract-reconciliation.js';
 import {
   PostgresDurableEventInbox,
@@ -129,10 +136,11 @@ function createFakePgRunner(): PgTransactionRunner {
   };
 }
 
-describe('Stage F — Capture, Review & Cases Gate G4 contract reconciliation (isolated)', () => {
-  it('reconciles Review referral (nullable caseId) -> CaseLinked -> DiagnosisConfirmed (tie-break & immutable v1) -> CaseClosed -> CatalogVersionPublished', () => {
+describe('Stage F — Capture, Review & Locked Cases Gate G4 contract reconciliation (isolated)', () => {
+  it('reconciles Review referral (nullable caseId) -> canonical CaseLinked -> DiagnosisConfirmed (tie-break & immutable v1) -> CaseClosed -> CatalogVersionPublished', () => {
     const projector = new IsolatedUpstreamReconciliationProjector('2026-10-31T23:59:59.000Z');
     expect(projector.contractStatus).toBe(UPSTREAM_CONTRACT_STATUS);
+    expect(projector.casesG4ContractStatus).toBe(CASES_G4_CONTRACT_STATUS);
 
     // 1. Review initiates referral with nullable caseId
     const reviewEvt = wire(
@@ -182,7 +190,7 @@ describe('Stage F — Capture, Review & Cases Gate G4 contract reconciliation (i
       'CASE-100',
       4,
       '2026-10-22T12:00:00.000Z',
-      { caseId: 'CASE-100', estateId: 'EST-1' },
+      { caseId: 'CASE-100', estateId: 'EST-1', divisionId: 'DIV-1A' },
     );
     expect(
       projector.applyWireEvent(closeEvt, {
@@ -192,18 +200,27 @@ describe('Stage F — Capture, Review & Cases Gate G4 contract reconciliation (i
       }).outcome,
     ).toBe('version-gap');
 
-    // 3. CaseLinked attaches CASE-100
+    // 3. Canonical CaseLinked attaches CASE-100 with exact (estateId, divisionId) & linkedAt
     expect(
       projector.applyWireEvent(
         wire('EVT-CASE-1', 'CaseLinked', 'CASE-100', 1, '2026-10-20T09:00:00.000Z', {
-          referralId: 'REF-100',
           caseId: 'CASE-100',
+          referralId: 'REF-100',
+          observationId: 'OBS-100',
           estateId: 'EST-1',
+          divisionId: 'DIV-1A',
+          linkedAt: '2026-10-20T09:00:00.000Z',
         }),
         { producerId: 'cases-service', aggregateType: 'case', previousAggregateVersion: null },
       ).outcome,
     ).toBe('applied');
-    expect(projector.getReferral('REF-100')).toMatchObject({ caseId: 'CASE-100', status: 'linked' });
+    expect(projector.getReferral('REF-100')).toMatchObject({
+      caseId: 'CASE-100',
+      estateId: 'EST-1',
+      divisionId: 'DIV-1A',
+      linkedAt: '2026-10-20T09:00:00.000Z',
+      status: 'linked',
+    });
 
     // 4. Two DiagnosisConfirmed events sharing confirmedAt -> deterministic tie-breaker (confirmedAt DESC, diagnosisId ASC)
     expect(
@@ -211,10 +228,16 @@ describe('Stage F — Capture, Review & Cases Gate G4 contract reconciliation (i
         wire('EVT-CASE-2', 'DiagnosisConfirmed', 'CASE-100', 2, '2026-10-21T10:00:00.000Z', {
           diagnosisId: 'DIAG-B',
           caseId: 'CASE-100',
-          diseaseId: 'DIS-2',
-          catalogVersion: 3,
-          confirmedAt: '2026-10-21T10:00:00.000Z',
+          referralId: 'REF-100',
+          observationId: 'OBS-100',
           estateId: 'EST-1',
+          divisionId: 'DIV-1A',
+          diseaseId: 'DIS-2',
+          diseaseName: 'Grey blight (historical)',
+          catalogVersionPinned: 3,
+          severity: 'moderate',
+          recordedBy: 'USR-EXP-1',
+          confirmedAt: '2026-10-21T10:00:00.000Z',
         }),
         { producerId: 'cases-service', aggregateType: 'case', previousAggregateVersion: 1 },
       ).outcome,
@@ -224,10 +247,15 @@ describe('Stage F — Capture, Review & Cases Gate G4 contract reconciliation (i
         wire('EVT-CASE-3', 'DiagnosisConfirmed', 'CASE-100', 3, '2026-10-21T10:05:00.000Z', {
           diagnosisId: 'DIAG-A',
           caseId: 'CASE-100',
-          diseaseId: 'DIS-1',
-          catalogVersion: 3,
-          confirmedAt: '2026-10-21T10:00:00.000Z',
+          referralId: 'REF-100',
+          observationId: 'OBS-100',
           estateId: 'EST-1',
+          divisionId: 'DIV-1A',
+          diseaseId: 'DIS-1',
+          catalogVersionPinned: 3,
+          severity: 'high',
+          recordedBy: 'USR-EXP-1',
+          confirmedAt: '2026-10-21T10:00:00.000Z',
         }),
         { producerId: 'cases-service', aggregateType: 'case', previousAggregateVersion: 2 },
       ).outcome,
@@ -241,10 +269,15 @@ describe('Stage F — Capture, Review & Cases Gate G4 contract reconciliation (i
         wire('EVT-CASE-3B', 'DiagnosisConfirmed', 'CASE-100', 4, '2026-10-21T11:00:00.000Z', {
           diagnosisId: 'DIAG-A',
           caseId: 'CASE-100',
-          diseaseId: 'DIS-999',
-          catalogVersion: 3,
-          confirmedAt: '2026-10-21T11:00:00.000Z',
+          referralId: 'REF-100',
+          observationId: 'OBS-100',
           estateId: 'EST-1',
+          divisionId: 'DIV-1A',
+          diseaseId: 'DIS-999',
+          catalogVersionPinned: 3,
+          severity: 'low',
+          recordedBy: 'USR-EXP-1',
+          confirmedAt: '2026-10-21T11:00:00.000Z',
         }),
         { producerId: 'cases-service', aggregateType: 'case', previousAggregateVersion: 3 },
       ).outcome,
@@ -273,11 +306,145 @@ describe('Stage F — Capture, Review & Cases Gate G4 contract reconciliation (i
     expect(projector.getCatalogVersion('CAT-DISEASES', 3)).toMatchObject({ catalogId: 'CAT-DISEASES', version: 3 });
   });
 
+  it('enforces CaseLinked canonical name, required divisionId, and UTC ISO 8601 linkedAt', () => {
+    const projector = new IsolatedUpstreamReconciliationProjector();
+    projector.applyWireEvent(
+      wire('EVT-REV-2', 'ExpertReviewRequested', 'REF-200', 1, '2026-10-20T08:00:00.000Z', {
+        referralId: 'REF-200',
+        observationId: 'OBS-200',
+        caseId: null,
+        estateId: 'EST-2',
+      }),
+      { producerId: 'review-service', aggregateType: 'referral', previousAggregateVersion: null },
+    );
+
+    const casesMeta = { producerId: 'cases-service', aggregateType: 'case', previousAggregateVersion: null };
+
+    // Non-canonical ExpertCaseLinked alias rejected after Gate G4 lock
+    expect(
+      projector.applyWireEvent(
+        wire('EVT-ALIAS', 'ExpertCaseLinked', 'CASE-200', 1, '2026-10-20T09:00:00.000Z', {
+          caseId: 'CASE-200',
+          referralId: 'REF-200',
+          observationId: 'OBS-200',
+          estateId: 'EST-2',
+          divisionId: 'DIV-2A',
+          linkedAt: '2026-10-20T09:00:00.000Z',
+        }),
+        casesMeta,
+      ).outcome,
+    ).toBe('invalid-envelope');
+
+    // Missing divisionId rejected
+    expect(
+      projector.applyWireEvent(
+        wire('EVT-NODIV', 'CaseLinked', 'CASE-200', 1, '2026-10-20T09:00:00.000Z', {
+          caseId: 'CASE-200',
+          referralId: 'REF-200',
+          observationId: 'OBS-200',
+          estateId: 'EST-2',
+          linkedAt: '2026-10-20T09:00:00.000Z',
+        }),
+        casesMeta,
+      ).outcome,
+    ).toBe('invalid-envelope');
+
+    // Non-UTC linkedAt rejected
+    expect(
+      projector.applyWireEvent(
+        wire('EVT-BADTIME', 'CaseLinked', 'CASE-200', 1, '2026-10-20T09:00:00.000Z', {
+          caseId: 'CASE-200',
+          referralId: 'REF-200',
+          observationId: 'OBS-200',
+          estateId: 'EST-2',
+          divisionId: 'DIV-2A',
+          linkedAt: '2026-10-20T14:30:00+05:30',
+        }),
+        casesMeta,
+      ).outcome,
+    ).toBe('invalid-envelope');
+
+    // Valid exact (estateId, divisionId) + UTC linkedAt succeeds
+    expect(
+      projector.applyWireEvent(
+        wire('EVT-GOOD', 'CaseLinked', 'CASE-200', 1, '2026-10-20T09:00:00.000Z', {
+          caseId: 'CASE-200',
+          referralId: 'REF-200',
+          observationId: 'OBS-200',
+          estateId: 'EST-2',
+          divisionId: 'DIV-2A',
+          linkedAt: '2026-10-20T09:00:00.000Z',
+        }),
+        casesMeta,
+      ).outcome,
+    ).toBe('applied');
+  });
+
+  it('preserves optional DiagnosisConfirmed.diseaseName safeguard alongside unpaginated DIS-* catalog labels', () => {
+    const catalog = validateUnpaginatedCatalogDiseases([
+      { diseaseId: 'DIS-001', displayName: 'Blister blight', status: 'active', catalogVersion: 3 },
+      { diseaseId: 'DIS-099', displayName: 'Retired leaf curl', status: 'inactive', catalogVersion: 1 },
+    ]);
+
+    expect(resolveHistoricalDiseaseLabel({ diseaseId: 'DIS-001', diseaseName: 'Old label' }, catalog)).toBe('Blister blight');
+    expect(resolveHistoricalDiseaseLabel({ diseaseId: 'DIS-099', diseaseName: 'Snapshot label' }, catalog)).toBe('Retired leaf curl');
+    expect(resolveHistoricalDiseaseLabel({ diseaseId: 'DIS-404', diseaseName: 'Legacy safeguard label' }, catalog)).toBe('Legacy safeguard label');
+    expect(resolveHistoricalDiseaseLabel({ diseaseId: 'DIS-404', diseaseName: null }, catalog)).toBe('DIS-404');
+
+    // Reject paginated wrapper objects so inactive historical labels cannot be silently truncated
+    expect(() => validateUnpaginatedCatalogDiseases({ items: [], nextCursor: null })).toThrow(/unpaginated array/i);
+    expect(() =>
+      validateUnpaginatedCatalogDiseases([{ diseaseId: 'BAD-ID', displayName: 'X', status: 'active' }]),
+    ).toThrow(/DIS-\*/);
+  });
+
+  it('validates Cases outbox pull query and page contracts (default 50, max 100, full replay without after)', () => {
+    expect(buildCasesOutboxPullQuery()).toEqual({
+      path: '/api/v1/integrations/outbox?limit=50',
+      limit: CASES_OUTBOX_DEFAULT_LIMIT,
+      after: undefined,
+    });
+    expect(buildCasesOutboxPullQuery({ after: 'cur-10', limit: CASES_OUTBOX_MAX_LIMIT })).toEqual({
+      path: '/api/v1/integrations/outbox?after=cur-10&limit=100',
+      limit: 100,
+      after: 'cur-10',
+    });
+    expect(() => buildCasesOutboxPullQuery({ limit: 101 })).toThrow(/between 1 and 100/);
+    expect(() => buildCasesOutboxPullQuery({ limit: 0 })).toThrow(/between 1 and 100/);
+    expect(() => buildCasesOutboxPullQuery({ after: '   ' })).toThrow(/non-empty/);
+
+    const validPage = validateCasesOutboxPullPage({
+      items: [wire('EVT-1', 'CaseLinked', 'CASE-1', 1, '2026-10-20T09:00:00Z', {})],
+      nextCursor: 'cur-1',
+      hasMore: true,
+    });
+    expect(validPage.items).toHaveLength(1);
+    expect(validPage.hasMore).toBe(true);
+
+    expect(() => validateCasesOutboxPullPage({ items: [], nextCursor: null, hasMore: true })).toThrow(/non-null nextCursor/);
+    expect(() => validateCasesOutboxPullPage({ items: 'bad', nextCursor: null, hasMore: false })).toThrow(/array/);
+    expect(() =>
+      validateCasesOutboxPullPage({ items: Array.from({ length: 101 }, () => ({})), nextCursor: null, hasMore: false }),
+    ).toThrow(/at most 100/);
+  });
+
   it('orders confirmed diagnoses deterministically by confirmedAt DESC, diagnosisId ASC', () => {
+    const base = {
+      caseId: 'CASE-1',
+      referralId: 'REF-1',
+      observationId: 'OBS-1',
+      estateId: 'EST-1',
+      divisionId: 'DIV-1',
+      diseaseName: null,
+      catalogVersionPinned: 1,
+      severity: 'low',
+      recordedBy: 'USR-1',
+      immutableV1: true as const,
+    };
     const winner = selectPrimaryDiagnosis([
-      { diagnosisId: 'DIAG-02', caseId: 'CASE-1', observationId: 'OBS-1', diseaseId: 'DIS-1', catalogVersion: 1, confirmedAt: '2026-10-20T09:00:00Z', immutableV1: true },
-      { diagnosisId: 'DIAG-03', caseId: 'CASE-1', observationId: 'OBS-1', diseaseId: 'DIS-2', catalogVersion: 1, confirmedAt: '2026-10-21T09:00:00Z', immutableV1: true },
-      { diagnosisId: 'DIAG-01', caseId: 'CASE-1', observationId: 'OBS-1', diseaseId: 'DIS-3', catalogVersion: 1, confirmedAt: '2026-10-21T09:00:00Z', immutableV1: true },
+      { ...base, diagnosisId: 'DIAG-02', diseaseId: 'DIS-1', confirmedAt: '2026-10-20T09:00:00Z' },
+      { ...base, diagnosisId: 'DIAG-03', diseaseId: 'DIS-2', confirmedAt: '2026-10-21T09:00:00Z' },
+      { ...base, diagnosisId: 'DIAG-01', diseaseId: 'DIS-3', confirmedAt: '2026-10-21T09:00:00Z' },
     ]);
     expect(winner?.diagnosisId).toBe('DIAG-01');
   });
@@ -310,9 +477,12 @@ describe('Stage F — Capture, Review & Cases Gate G4 contract reconciliation (i
     const pgInbox = new PostgresDurableEventInbox(createFakePgRunner(), () => '2026-10-20T10:00:00.000Z');
     const first = await pgInbox.ingestWireEnvelope(
       wire('EVT-CASE-1', 'CaseLinked', 'CASE-9', 1, '2026-10-20T09:00:00.000Z', {
-        referralId: 'REF-9',
         caseId: 'CASE-9',
+        referralId: 'REF-9',
+        observationId: 'OBS-9',
         estateId: 'EST-1',
+        divisionId: 'DIV-1',
+        linkedAt: '2026-10-20T09:00:00.000Z',
       }),
       { producerId: 'cases-service', aggregateType: 'case', previousAggregateVersion: null },
       'cases',
@@ -321,9 +491,12 @@ describe('Stage F — Capture, Review & Cases Gate G4 contract reconciliation (i
 
     const stale = await pgInbox.ingestWireEnvelope(
       wire('EVT-CASE-STALE', 'CaseLinked', 'CASE-9', 1, '2026-10-20T09:05:00.000Z', {
-        referralId: 'REF-9',
         caseId: 'CASE-9',
+        referralId: 'REF-9',
+        observationId: 'OBS-9',
         estateId: 'EST-1',
+        divisionId: 'DIV-1',
+        linkedAt: '2026-10-20T09:00:00.000Z',
       }),
       { producerId: 'cases-service', aggregateType: 'case', previousAggregateVersion: null },
       'cases',

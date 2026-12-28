@@ -1,6 +1,6 @@
 # Analytics API & Upstream Event Contract Inventory (Stage F)
 
-**Status:** Reconciled Baseline (Isolated — Zero Live Consumers, Zero Live Identity v2 Wiring)  
+**Status:** Reconciled Baseline — **Cases ↔ Analytics Gate G4 LOCKED** (confirmed by Pabodha Samudini, Cases Service Owner) | **Live Polling / Live Consumers / Live Identity v2 Wiring: DISABLED**  
 **Shared Standard Reference:** Master Integration Standard v0.9 (`8`-field wire envelope: `eventId`, `eventType`, `eventVersion`, `occurredAt`, `correlationId`, `aggregateId`, `aggregateVersion`, `payload` + separate out-of-band `IngestionMetadata`)
 
 ---
@@ -35,10 +35,21 @@ All upstream events are reconciled strictly via the **8-field Master Standard v0
 | `capture.observation.submitted.v1` | **Capture** | `synthetic-capture-ingestion.ts` + `postgres-durable-event-inbox.ts` | Idempotent dedupe, conflict rejection, aggregate version check, out-of-order `version-gap`, snapshot cutoff, rejects `photoBytes`/`signedUrl`/`latitude`/`longitude`/`gps` | **Verified (Isolated G3)** — **Pending** final shared envelope freeze |
 | `capture.revision.applied.v1` | **Capture** | `synthetic-capture-ingestion.ts` + `effective-revision.ts` | Effective revision reconciliation without duplicating distinct `OBS-*` count | **Verified (Isolated G3)** — **Pending** final shared envelope freeze |
 | `ExpertReviewRequested` | **Review** | `upstream-contract-reconciliation.ts` | Initiates referral linkage with **nullable `caseId`** prior to `CaseLinked`; 5-status Review enum (`REV-BASELINE-01`: `submitted`, `in_review`, `verified`, `flagged`, `correction_requested`) | **Pending Owner Sign-Off** (proposed event name & DTO) |
-| `CaseLinked` *(alias: `ExpertCaseLinked`)* | **Cases** *(corr. w/ Review)* | `upstream-contract-reconciliation.ts` | Links `referralId` → `caseId`; rejects conflicting re-linkage to a different `caseId` | **Pending Owner Sign-Off** (canonical event name reconciliation: `CaseLinked` vs `ExpertCaseLinked`) |
-| `DiagnosisConfirmed` | **Cases** | `upstream-contract-reconciliation.ts` | Deterministic precedence (`confirmedAt DESC, diagnosisId ASC`); **immutable v1 posture** (rejects mutation of existing `diagnosisId` as `conflict`) | **Verified (Isolated G4)** — **Pending** final shared envelope freeze |
-| `CaseClosed` | **Cases** | `upstream-contract-reconciliation.ts` | Marks linked referral/case `closed` with `closedAt`; handles out-of-order arrival as `version-gap` | **Pending Owner Sign-Off** |
-| `CatalogVersionPublished` | **Cases** | `upstream-contract-reconciliation.ts` | Records published catalog versions; rejects conflicting re-publish of same `(catalogId, version)` | **Pending Owner Sign-Off** |
+| `CaseLinked` | **Cases** *(corr. w/ Review)* | `upstream-contract-reconciliation.ts` | **Canonical linkage event name.** Requires `caseId`, `referralId`, `observationId`, `estateId`, **`divisionId`**, and UTC ISO 8601 **`linkedAt`**; preserves exact `(estateId, divisionId)` scope & nullable `caseId` during Review referral initiation. Rejects conflicting re-linkage or scope mismatch | **LOCKED (Cases ↔ Analytics — Gate G4)**; align to dot-namespaced literal only if centrally standardized later |
+| `DiagnosisConfirmed` | **Cases** | `upstream-contract-reconciliation.ts` | Frozen envelope (`eventVersion: 1`, UTC ISO 8601 `occurredAt`, `aggregateVersion`, `correlationId`). Requires `referralId`, `observationId`, `estateId`, `divisionId`, `confirmedAt` (UTC ISO 8601 from `diagnoses.diagnosed_at`), `caseId`, `diagnosisId`, `diseaseId`, `catalogVersionPinned`, `severity`, `recordedBy`, plus optional **`diseaseName`** historical-label safeguard. Deterministic precedence (`confirmedAt DESC, diagnosisId ASC`); **immutable v1 posture** | **LOCKED (Cases ↔ Analytics — Gate G4)** |
+| `CaseClosed` | **Cases** | `upstream-contract-reconciliation.ts` | Marks linked referral/case `closed` with `closedAt`; handles out-of-order arrival as `version-gap` | **LOCKED (Cases ↔ Analytics — Gate G4)** |
+| `CatalogVersionPublished` | **Cases** | `upstream-contract-reconciliation.ts` | Records published catalog versions; rejects conflicting re-publish of same `(catalogId, version)` | **LOCKED (Cases ↔ Analytics — Gate G4)** |
+
+### 2A. Locked Cases Gate G4 Integration Read Endpoints (Live Polling DISABLED)
+
+> **Live Polling Gate:** Zero live HTTP calls or polling loops are wired into `AppModule`. Activation remains **DISABLED** pending: **(a)** Pabodha Samudini's Cases integration PR and **(b)** Senuthi's finalized central service-to-service authentication contract.
+
+| Method | Path | Contract Details | Contract Status | Owner |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/integrations/outbox?after=<cursor>&limit=50` | Read-only, non-destructive monotonic append order; **full replay when `after` is omitted**. Response `{ items, nextCursor, hasMore }`; default `limit = 50`, max `limit = 100`. Fail-closed `401`/`403` pending central S2S auth | **LOCKED (Cases ↔ Analytics — Gate G4)** *(isolated validator in `upstream-contract-reconciliation.ts`)* | **Cases** |
+| `GET` | `/api/v1/catalog/active` | Active canonical `DIS-*` disease labels (unpaginated array, zero silent truncation) | **LOCKED (Cases ↔ Analytics — Gate G4)** | **Cases** |
+| `GET` | `/api/v1/catalog/diseases` *(incl. `?status=inactive`)* | Full unpaginated disease list including inactive historical labels (zero silent truncation; rejects paginated wrappers) | **LOCKED (Cases ↔ Analytics — Gate G4)** | **Cases** |
+| `GET` | `/api/v1/catalog/diseases/:diseaseId` | Canonical `DIS-*` display name lookup with `DiagnosisConfirmed.diseaseName` optional fallback | **LOCKED (Cases ↔ Analytics — Gate G4)** | **Cases** |
 
 ---
 
@@ -56,5 +67,5 @@ All upstream events are reconciled strictly via the **8-field Master Standard v0
 - **Central Identity (`docs/integration/identity-v2-compatibility-matrix.md`):** JWT `sub` semantics (`USR-*` vs UUID), S2S auth mechanism, evaluator DTO freeze, per-env `iss`/`aud`/JWKS, revocation SLA, and error envelope reconciliation.
 - **Capture:** Final shared wire envelope freeze, authoritative `CaptureQuarantineRecord` state vocabulary & exclusion rules, and live freshness SLA.
 - **Review:** Final confirmation of `ExpertReviewRequested` DTO, canonical linkage event correlation (`referralId`), `ReviewQuarantineRecord` vocabulary & exclusion rules, and official SLA/overdue thresholds.
-- **Cases:** Canonical linkage event name (`CaseLinked` vs `ExpertCaseLinked`), final `DiagnosisConfirmed`/`CaseClosed`/`CatalogVersionPublished` DTO freeze, and whether diagnosis invalidation events are introduced post-v1.
+- **Cases (Gate G4 LOCKED — Pabodha Samudini):** All 4 Gate G4 contract points locked (`CaseLinked` + `divisionId`/`linkedAt`, `DiagnosisConfirmed` + optional `diseaseName` + frozen envelope, non-destructive `GET /api/v1/integrations/outbox`, and unpaginated inactive catalog labels). Live polling remains **DISABLED** pending **(a)** Cases integration PR and **(b)** central S2S auth contract (Senuthi). Post-v1 diagnosis invalidation events remain deferred outside immutable v1.
 - **Analytics (Completed in Stage C follow-up):** `PostgresDurableEventInbox` now uses `INSERT_STALE_EVENT_INBOX_SQL` (`ON CONFLICT DO NOTHING`) so stale distinct-`eventId` events reusing an already-applied `aggregate_version` return `'stale'` deterministically without failing on `event_inbox_aggregate_version_uq` (`23505`). `scripts/sql-compat/catalog.mjs` now orders indexes deterministically by `(i.nspname, i.relname, i.definition)`.

@@ -2,6 +2,7 @@ import {
   adaptSharedWireEnvelope,
   type InboxProcessingResult,
   type IngestionMetadata,
+  type SharedWireEnvelope,
   type ValidatedEnvelope,
 } from './durable-event-inbox.js';
 
@@ -10,11 +11,24 @@ import {
  * for Review referral initiation and Cases Gate G4 events.
  *
  * IMPORTANT:
- * - NOT wired into AppModule or any live event consumer/subscription.
- * - Unratified upstream field names remain explicitly marked pending final shared envelope freeze.
- * - Does NOT activate Capture/Review quarantine exclusion rules or official SLA definitions.
+ * - NOT wired into AppModule or any live event consumer / outbox polling loop.
+ * - Cases <-> Analytics Gate G4 details are locked (confirmed by Pabodha Samudini,
+ *   Cases Service Owner); live polling remains DISABLED pending Pabodha's Cases PR
+ *   and Senuthi's finalized central service-to-service auth contract.
+ * - Dot-namespaced event literals will be aligned only if centrally standardized later.
+ * - Capture & Review unratified items remain strictly pending owner sign-off.
  */
 export const UPSTREAM_CONTRACT_STATUS = 'pending final shared envelope freeze' as const;
+export const CASES_G4_CONTRACT_STATUS =
+  'locked (Cases <-> Analytics; live polling disabled pending Cases PR and central S2S auth)' as const;
+
+export const CASES_OUTBOX_PULL_PATH = '/api/v1/integrations/outbox' as const;
+export const CASES_OUTBOX_DEFAULT_LIMIT = 50;
+export const CASES_OUTBOX_MAX_LIMIT = 100;
+
+export const CASES_CATALOG_ACTIVE_PATH = '/api/v1/catalog/active' as const;
+export const CASES_CATALOG_DISEASES_PATH = '/api/v1/catalog/diseases' as const;
+export const CASES_CATALOG_DISEASE_BY_ID_PATH = '/api/v1/catalog/diseases/:diseaseId' as const;
 
 export const PROHIBITED_CAPTURE_FIELDS = [
   'photoBytes',
@@ -34,6 +48,8 @@ export type UpstreamEventFamily =
 export interface ReconciledReferralRecord {
   readonly referralId: string;
   readonly observationId: string;
+  readonly estateId: string | null;
+  readonly divisionId: string | null;
   readonly caseId: string | null;
   readonly status: 'awaiting_case_link' | 'linked' | 'closed';
   readonly referredAt: string;
@@ -44,9 +60,15 @@ export interface ReconciledReferralRecord {
 export interface ReconciledDiagnosisRecord {
   readonly diagnosisId: string;
   readonly caseId: string;
+  readonly referralId: string;
   readonly observationId: string;
+  readonly estateId: string;
+  readonly divisionId: string;
   readonly diseaseId: string;
-  readonly catalogVersion: number | null;
+  readonly diseaseName: string | null;
+  readonly catalogVersionPinned: number;
+  readonly severity: string;
+  readonly recordedBy: string;
   readonly confirmedAt: string;
   readonly immutableV1: true;
 }
@@ -56,6 +78,27 @@ export interface ReconciledCatalogVersionRecord {
   readonly version: number;
   readonly publishedAt: string;
 }
+
+export interface CasesOutboxPullQuery {
+  readonly after?: string;
+  readonly limit?: number;
+}
+
+export interface CasesOutboxPullPage<TItem = SharedWireEnvelope> {
+  readonly items: readonly TItem[];
+  readonly nextCursor: string | null;
+  readonly hasMore: boolean;
+}
+
+export interface CatalogDiseaseRecord {
+  readonly diseaseId: string;
+  readonly displayName: string;
+  readonly status: 'active' | 'inactive';
+  readonly catalogVersion?: number;
+}
+
+const UTC_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+const DISEASE_ID_PATTERN = /^DIS-[A-Za-z0-9_-]+$/;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -73,10 +116,132 @@ function positiveInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
-function isoUtc(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
+function strictUtcIso(value: unknown): value is string {
+  if (typeof value !== 'string' || !UTC_ISO_PATTERN.test(value)) return false;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed);
+}
+
+/**
+ * Validates and builds a read-only non-destructive query string for Cases outbox pull:
+ * `GET /api/v1/integrations/outbox?after=<cursor>&limit=50`
+ * Omitting `after` triggers a full monotonic replay from the beginning.
+ */
+export function buildCasesOutboxPullQuery(query: CasesOutboxPullQuery = {}): {
+  readonly path: string;
+  readonly limit: number;
+  readonly after: string | undefined;
+} {
+  const limit = query.limit ?? CASES_OUTBOX_DEFAULT_LIMIT;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > CASES_OUTBOX_MAX_LIMIT) {
+    throw new RangeError(
+      `Cases outbox pull limit must be an integer between 1 and ${CASES_OUTBOX_MAX_LIMIT}.`,
+    );
+  }
+  if (query.after !== undefined && !nonEmpty(query.after)) {
+    throw new RangeError('Cases outbox pull cursor "after" must be a non-empty string when supplied.');
+  }
+  const params = new URLSearchParams();
+  if (query.after !== undefined) params.set('after', query.after);
+  params.set('limit', String(limit));
+  return Object.freeze({
+    path: `${CASES_OUTBOX_PULL_PATH}?${params.toString()}`,
+    limit,
+    after: query.after,
+  });
+}
+
+/**
+ * Validates the Cases outbox pull response envelope `{ items, nextCursor, hasMore }`.
+ * Fails closed on malformed pages, oversized batches, or inconsistent cursor state.
+ */
+export function validateCasesOutboxPullPage<TItem = SharedWireEnvelope>(
+  raw: unknown,
+  maxLimit: number = CASES_OUTBOX_MAX_LIMIT,
+): CasesOutboxPullPage<TItem> {
+  if (!Number.isSafeInteger(maxLimit) || maxLimit < 1 || maxLimit > CASES_OUTBOX_MAX_LIMIT) {
+    throw new RangeError(`maxLimit must be between 1 and ${CASES_OUTBOX_MAX_LIMIT}.`);
+  }
+  if (!isPlainRecord(raw)) {
+    throw new Error('Cases outbox pull response must be a JSON object.');
+  }
+  const { items, nextCursor, hasMore } = raw;
+  if (!Array.isArray(items) || items.length > maxLimit) {
+    throw new Error(`Cases outbox pull items must be an array of at most ${maxLimit} entries.`);
+  }
+  if (typeof hasMore !== 'boolean') {
+    throw new Error('Cases outbox pull response requires boolean hasMore.');
+  }
+  if (nextCursor !== null && !nonEmpty(nextCursor)) {
+    throw new Error('Cases outbox pull nextCursor must be null or a non-empty string.');
+  }
+  if (hasMore && nextCursor === null) {
+    throw new Error('Cases outbox pull response with hasMore=true must include a non-null nextCursor.');
+  }
+  return Object.freeze({
+    items: Object.freeze([...items]) as readonly TItem[],
+    nextCursor,
+    hasMore,
+  });
+}
+
+/**
+ * Validates the unpaginated Cases disease catalog payload from
+ * `GET /api/v1/catalog/active` or `GET /api/v1/catalog/diseases` (incl. `?status=inactive`).
+ * Rejects paginated/truncated wrapper objects so inactive historical labels are never dropped.
+ */
+export function validateUnpaginatedCatalogDiseases(raw: unknown): readonly CatalogDiseaseRecord[] {
+  if (!Array.isArray(raw)) {
+    throw new Error('Cases catalog diseases response must be a full unpaginated array.');
+  }
+  const seen = new Set<string>();
+  const records: CatalogDiseaseRecord[] = [];
+  for (const entry of raw) {
+    if (!isPlainRecord(entry)) {
+      throw new Error('Catalog disease entry must be a JSON object.');
+    }
+    const { diseaseId, displayName, status, catalogVersion } = entry;
+    if (!nonEmpty(diseaseId) || !DISEASE_ID_PATTERN.test(diseaseId)) {
+      throw new Error('Catalog diseaseId must use canonical DIS-* format.');
+    }
+    if (!nonEmpty(displayName)) {
+      throw new Error('Catalog displayName must be a non-empty string.');
+    }
+    if (status !== 'active' && status !== 'inactive') {
+      throw new Error('Catalog disease status must be "active" or "inactive".');
+    }
+    if (catalogVersion !== undefined && !positiveInt(catalogVersion)) {
+      throw new Error('Catalog disease catalogVersion must be a positive integer when provided.');
+    }
+    if (seen.has(diseaseId)) {
+      throw new Error(`Duplicate catalog diseaseId "${diseaseId}".`);
+    }
+    seen.add(diseaseId);
+    records.push(
+      Object.freeze({
+        diseaseId,
+        displayName,
+        status,
+        ...(catalogVersion !== undefined ? { catalogVersion } : {}),
+      }),
+    );
+  }
+  return Object.freeze(records);
+}
+
+/**
+ * Resolves a historical disease label using canonical `DIS-*` catalog records first
+ * (active or inactive), falling back to the optional `DiagnosisConfirmed.diseaseName`
+ * safeguard snapshot, and finally the opaque `diseaseId`.
+ */
+export function resolveHistoricalDiseaseLabel(
+  diagnosis: Pick<ReconciledDiagnosisRecord, 'diseaseId' | 'diseaseName'>,
+  catalog: readonly CatalogDiseaseRecord[],
+): string {
+  const match = catalog.find((entry) => entry.diseaseId === diagnosis.diseaseId);
+  if (match) return match.displayName;
+  if (diagnosis.diseaseName && nonEmpty(diagnosis.diseaseName)) return diagnosis.diseaseName;
+  return diagnosis.diseaseId;
 }
 
 /**
@@ -99,11 +264,12 @@ export function isAfterCutoff(occurredAt: string, snapshotCutoffIso: string): bo
 }
 
 /**
- * Pure, isolated Stage F reconciliation projector for Review & Cases Gate G4 events.
+ * Pure, isolated Stage F reconciliation projector for Review & locked Cases Gate G4 events.
  * Uses the strict 8-field Master Standard v0.9 wire envelope + separate IngestionMetadata.
  */
 export class IsolatedUpstreamReconciliationProjector {
   readonly contractStatus = UPSTREAM_CONTRACT_STATUS;
+  readonly casesG4ContractStatus = CASES_G4_CONTRACT_STATUS;
 
   private readonly seenEvents = new Map<string, string>();
   private readonly referrals = new Map<string, ReconciledReferralRecord>();
@@ -132,6 +298,14 @@ export class IsolatedUpstreamReconciliationProjector {
   }
 
   private applyValidated(envelope: ValidatedEnvelope): InboxProcessingResult {
+    // Enforce frozen Cases outbox envelope constraints alongside Master Standard v0.9.
+    if (envelope.eventVersion !== 1 || !strictUtcIso(envelope.occurredAt)) {
+      return this.invalid(
+        envelope,
+        'Event envelope requires eventVersion=1 and UTC ISO 8601 occurredAt.',
+      );
+    }
+
     if (this.snapshotCutoffIso && isAfterCutoff(envelope.occurredAt, this.snapshotCutoffIso)) {
       return {
         outcome: 'rejected' as never,
@@ -242,6 +416,8 @@ export class IsolatedUpstreamReconciliationProjector {
         this.referrals.set(payload.referralId, {
           referralId: payload.referralId,
           observationId: payload.observationId,
+          estateId: nonEmpty(payload.estateId) ? payload.estateId : null,
+          divisionId: nonEmpty(payload.divisionId) ? payload.divisionId : null,
           caseId: null,
           status: 'awaiting_case_link',
           referredAt: envelope.occurredAt,
@@ -250,14 +426,32 @@ export class IsolatedUpstreamReconciliationProjector {
         });
         return undefined;
       }
-      case 'CaseLinked':
-      case 'ExpertCaseLinked': {
-        if (!nonEmpty(payload.referralId) || !nonEmpty(payload.caseId)) {
-          return this.invalid(envelope, 'CaseLinked requires referralId and caseId.');
+      case 'CaseLinked': {
+        if (
+          !nonEmpty(payload.caseId) ||
+          !nonEmpty(payload.referralId) ||
+          !nonEmpty(payload.observationId) ||
+          !nonEmpty(payload.estateId) ||
+          !nonEmpty(payload.divisionId) ||
+          !strictUtcIso(payload.linkedAt)
+        ) {
+          return this.invalid(
+            envelope,
+            'CaseLinked requires caseId, referralId, observationId, estateId, divisionId, and UTC ISO 8601 linkedAt.',
+          );
         }
         const referral = this.referrals.get(payload.referralId);
         if (!referral) {
           return this.invalid(envelope, 'CaseLinked requires an existing referral record.');
+        }
+        if (referral.observationId !== payload.observationId) {
+          return {
+            outcome: 'conflict',
+            eventId: envelope.eventId,
+            producerId: envelope.producerId,
+            aggregateVersion: envelope.aggregateVersion,
+            reason: 'CaseLinked observationId does not match referral.',
+          };
         }
         if (referral.caseId !== null && referral.caseId !== payload.caseId) {
           return {
@@ -268,11 +462,25 @@ export class IsolatedUpstreamReconciliationProjector {
             reason: 'Referral is already linked to a different caseId.',
           };
         }
+        if (
+          (referral.estateId !== null && referral.estateId !== payload.estateId) ||
+          (referral.divisionId !== null && referral.divisionId !== payload.divisionId)
+        ) {
+          return {
+            outcome: 'conflict',
+            eventId: envelope.eventId,
+            producerId: envelope.producerId,
+            aggregateVersion: envelope.aggregateVersion,
+            reason: 'CaseLinked estateId/divisionId does not match referral scope.',
+          };
+        }
         this.referrals.set(payload.referralId, {
           ...referral,
+          estateId: payload.estateId,
+          divisionId: payload.divisionId,
           caseId: payload.caseId,
           status: referral.status === 'closed' ? 'closed' : 'linked',
-          linkedAt: referral.linkedAt ?? envelope.occurredAt,
+          linkedAt: referral.linkedAt ?? payload.linkedAt,
         });
         this.caseToReferral.set(payload.caseId, payload.referralId);
         return undefined;
@@ -281,22 +489,45 @@ export class IsolatedUpstreamReconciliationProjector {
         if (
           !nonEmpty(payload.diagnosisId) ||
           !nonEmpty(payload.caseId) ||
+          !nonEmpty(payload.referralId) ||
+          !nonEmpty(payload.observationId) ||
+          !nonEmpty(payload.estateId) ||
+          !nonEmpty(payload.divisionId) ||
           !nonEmpty(payload.diseaseId) ||
-          !isoUtc(payload.confirmedAt)
+          !positiveInt(payload.catalogVersionPinned) ||
+          !nonEmpty(payload.severity) ||
+          !nonEmpty(payload.recordedBy) ||
+          !strictUtcIso(payload.confirmedAt)
         ) {
-          return this.invalid(envelope, 'DiagnosisConfirmed requires diagnosisId, caseId, diseaseId, and confirmedAt.');
+          return this.invalid(
+            envelope,
+            'DiagnosisConfirmed requires diagnosisId, caseId, referralId, observationId, estateId, divisionId, diseaseId, catalogVersionPinned, severity, recordedBy, and UTC ISO 8601 confirmedAt.',
+          );
         }
-        if (payload.catalogVersion !== undefined && payload.catalogVersion !== null && !positiveInt(payload.catalogVersion)) {
-          return this.invalid(envelope, 'DiagnosisConfirmed catalogVersion must be a positive integer when supplied.');
+        if (payload.diseaseName !== undefined && payload.diseaseName !== null && !nonEmpty(payload.diseaseName)) {
+          return this.invalid(envelope, 'DiagnosisConfirmed optional diseaseName must be a non-empty string when supplied.');
         }
         const referralId = this.caseToReferral.get(payload.caseId);
         const referral = referralId ? this.referrals.get(referralId) : undefined;
         if (!referral) {
           return this.invalid(envelope, 'DiagnosisConfirmed requires a linked case.');
         }
+        if (
+          referral.referralId !== payload.referralId ||
+          referral.observationId !== payload.observationId ||
+          referral.estateId !== payload.estateId ||
+          referral.divisionId !== payload.divisionId
+        ) {
+          return {
+            outcome: 'conflict',
+            eventId: envelope.eventId,
+            producerId: envelope.producerId,
+            aggregateVersion: envelope.aggregateVersion,
+            reason: 'DiagnosisConfirmed scope/linkage fields do not match the linked case.',
+          };
+        }
         // Immutable v1 posture: existing diagnosisId cannot be overwritten or mutated.
-        const existing = this.diagnoses.get(payload.diagnosisId);
-        if (existing) {
+        if (this.diagnoses.has(payload.diagnosisId)) {
           return {
             outcome: 'conflict',
             eventId: envelope.eventId,
@@ -308,9 +539,15 @@ export class IsolatedUpstreamReconciliationProjector {
         this.diagnoses.set(payload.diagnosisId, {
           diagnosisId: payload.diagnosisId,
           caseId: payload.caseId,
-          observationId: referral.observationId,
+          referralId: payload.referralId,
+          observationId: payload.observationId,
+          estateId: payload.estateId,
+          divisionId: payload.divisionId,
           diseaseId: payload.diseaseId,
-          catalogVersion: typeof payload.catalogVersion === 'number' ? payload.catalogVersion : null,
+          diseaseName: typeof payload.diseaseName === 'string' ? payload.diseaseName : null,
+          catalogVersionPinned: payload.catalogVersionPinned,
+          severity: payload.severity,
+          recordedBy: payload.recordedBy,
           confirmedAt: payload.confirmedAt,
           immutableV1: true,
         });
