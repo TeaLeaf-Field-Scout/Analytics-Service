@@ -58,6 +58,7 @@ const metrics = {
 const estate = {
   ...entity,
   ...metrics,
+  expertReferrals: count,
   confirmedDiagnoses: count,
   suspectedByDisease: array(object(diseaseCount)),
 };
@@ -110,7 +111,7 @@ export const reportSchemas = {
   estates: object({
     meta,
     rows: array(object(estate)),
-    totals: object({ ...metrics, confirmedDiagnoses: count }),
+    totals: object({ ...metrics, expertReferrals: count, confirmedDiagnoses: count }),
   }),
   divisions: object({
     meta,
@@ -165,10 +166,8 @@ export const reportSchemas = {
     pendingCorrectionApprovals: count,
     averageAgeByStatus: object({
       submitted: number,
-      resubmitted: number,
       in_review: number,
       correction_requested: number,
-      referred: number,
       flagged: number,
     }),
     queue: page(

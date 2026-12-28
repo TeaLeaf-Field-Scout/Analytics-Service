@@ -72,7 +72,7 @@ async function edgeDataset(): Promise<ReportDataset> {
         observationId: 'capture',
         sequence: 2,
         effectiveOn: '2028-02-29',
-        status: 'resubmitted',
+        status: 'submitted',
         correctionApprovalPending: true,
       },
       {
@@ -221,7 +221,7 @@ describe('Independent Analytics audit scenarios', () => {
       flagRatePercent: 0,
       confirmedDiagnoses: 1,
       expertReferrals: 3,
-      countsByStatus: { resubmitted: 1, verified: 0 },
+      countsByStatus: { submitted: 1, verified: 0 },
     });
     const comparison = comparisonReport(context, query, 'audit');
     expect(
@@ -271,7 +271,7 @@ describe('Independent Analytics audit scenarios', () => {
       pendingCorrectionApprovals: 1,
       queue: {
         rows: [
-          { id: 'capture', ageDays: 2, overdue: false, status: 'resubmitted' },
+          { id: 'capture', ageDays: 2, overdue: false, status: 'submitted' },
         ],
       },
     });
@@ -312,10 +312,10 @@ describe('Independent Analytics audit scenarios', () => {
       verified: 5,
       awaitingReview: 15,
       reviewed: 18,
-      flagged: 6,
+      flagged: 12,
     });
     expect(dashboard.reviewRatePercent).toBeCloseTo(54.54545);
-    expect(dashboard.flagRatePercent).toBeCloseTo(18.18182);
+    expect(dashboard.flagRatePercent).toBeCloseTo(36.36364);
     expect(
       estateOverview(context, query).rows.map(({ id, totalObservations }) => [
         id,

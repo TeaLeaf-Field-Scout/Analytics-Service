@@ -29,7 +29,7 @@ describe('Practice seed', () => {
     expect(seed.observations).toHaveLength(33);
     expect(
       seed.observation_review_history.filter(
-        (row) => row.status === 'resubmitted',
+        (row) => row.correction_approval_pending === true,
       ),
     ).toHaveLength(1);
     expect(seed.users).toEqual([]);

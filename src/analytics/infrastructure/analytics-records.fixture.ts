@@ -72,7 +72,7 @@ const observations: Observation[] = [
   {
     id: 'obs-09',
     divisionId: 'div-01',
-    status: 'resubmitted',
+    status: 'submitted',
     observedOn: '2026-10-06',
   },
   {
@@ -186,37 +186,37 @@ const observations: Observation[] = [
   {
     id: 'obs-28',
     divisionId: 'div-04',
-    status: 'referred',
+    status: 'flagged',
     observedOn: '2026-10-15',
   },
   {
     id: 'obs-29',
     divisionId: 'div-01',
-    status: 'referred',
+    status: 'flagged',
     observedOn: '2026-10-16',
   },
   {
     id: 'obs-30',
     divisionId: 'div-02',
-    status: 'referred',
+    status: 'flagged',
     observedOn: '2026-10-16',
   },
   {
     id: 'obs-31',
     divisionId: 'div-03',
-    status: 'referred',
+    status: 'flagged',
     observedOn: '2026-10-17',
   },
   {
     id: 'obs-32',
     divisionId: 'div-04',
-    status: 'referred',
+    status: 'flagged',
     observedOn: '2026-10-17',
   },
   {
     id: 'obs-33',
     divisionId: 'div-01',
-    status: 'referred',
+    status: 'flagged',
     observedOn: '2026-10-18',
   },
 ];

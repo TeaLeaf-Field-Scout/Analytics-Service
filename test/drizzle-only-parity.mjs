@@ -223,17 +223,15 @@ export async function verifyFullParity(
             assert.equal(body[key], value);
           assert.equal(body.expertReferrals, 6);
           assert.equal(body.reviewed, 18);
-          assert.equal(body.flagged, 6);
+          assert.equal(body.flagged, 12);
           assert.equal(body.reviewRatePercent, (18 / 33) * 100);
-          assert.equal(body.flagRatePercent, (6 / 33) * 100);
+          assert.equal(body.flagRatePercent, (12 / 33) * 100);
           assert.deepEqual(body.countsByStatus, {
-            submitted: 8,
-            resubmitted: 1,
+            submitted: 9,
             in_review: 6,
             verified: 5,
-            flagged: 6,
+            flagged: 12,
             correction_requested: 1,
-            referred: 6,
           });
         }
         if (path === prefix + 'estates')
@@ -289,7 +287,7 @@ export async function verifyFullParity(
         'suspected-vs-confirmed?period=custom&from=2026-10-21&to=2026-10-21',
         200,
       ],
-      ['filters?statuses=submitted,resubmitted&measure=both', 200],
+      ['filters?statuses=submitted,in_review&measure=both', 200],
       ['filters?statuses=&measure=confirmed', 200],
       ['filters?measure=suspected', 200],
       ['filters?statuses=verified,verified', 400],

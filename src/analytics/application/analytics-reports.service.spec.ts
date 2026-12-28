@@ -34,7 +34,7 @@ describe('Analytics report use cases', () => {
     expect(
       queueStats([
         { status: 'submitted', ageDays: 7 },
-        { status: 'resubmitted', ageDays: 8 },
+        { status: 'submitted', ageDays: 8 },
         { status: 'verified', ageDays: 50 },
       ]),
     ).toEqual({ open: 2, waitingOverSevenDays: 1, averageOpenAgeDays: 7.5 });
@@ -108,7 +108,7 @@ describe('Analytics report use cases', () => {
       awaitingReview: 15,
       confirmedDiagnoses: 2,
       expertReferrals: 6,
-      countsByStatus: { resubmitted: 1 },
+      countsByStatus: { submitted: 9 },
     });
   });
 
@@ -163,7 +163,7 @@ describe('Analytics report use cases', () => {
           ...initialReview,
           sequence: 3,
           effectiveOn: '2026-10-18',
-          status: 'resubmitted',
+          status: 'submitted',
           correctionApprovalPending: true,
         },
         {
@@ -187,7 +187,7 @@ describe('Analytics report use cases', () => {
     await expect(service.read('dashboard', query, scope)).resolves.toMatchObject({
       totalObservations: 1,
       awaitingReview: 1,
-      countsByStatus: { resubmitted: 1, submitted: 0 },
+      countsByStatus: { submitted: 1, in_review: 0 },
     });
     await expect(
       service.read('observations', { ...query, estateId: 'est-01' }, scope),
@@ -213,7 +213,7 @@ describe('Analytics report use cases', () => {
           {
             id: effectiveObservation.id,
             capturedAt: '2026-10-16T06:30:00.000Z',
-            status: 'resubmitted',
+            status: 'submitted',
             suspectedDisease: { id: 'disease-01' },
             overdue: true,
           },
@@ -244,7 +244,7 @@ describe('Analytics report use cases', () => {
       observedOn: '2026-10-16',
       capturedAt: '2026-10-16T06:30:00Z',
       suspectedDiseaseId: 'disease-01',
-      status: 'referred' as const,
+      status: 'flagged' as const,
     };
     const referral = {
       id: 'ref-cut',
@@ -271,7 +271,7 @@ describe('Analytics report use cases', () => {
           observationId: 'obs-cut',
           sequence: 1,
           effectiveOn: '2026-10-17',
-          status: 'referred',
+          status: 'flagged',
           correctionApprovalPending: false,
         },
       ],

@@ -163,7 +163,7 @@ export function buildPracticeSeed(): SeedData {
     seed.observations.length,
     practiceObservations.filter((row) => row.status === 'verified').length,
     practiceObservations.filter((row) =>
-      ['submitted', 'resubmitted', 'in_review'].includes(row.status),
+      ['submitted', 'in_review'].includes(row.status),
     ).length,
     seed.expert_referrals.length,
     diagnoses.filter((row) => row.confirmed_at !== null).length,

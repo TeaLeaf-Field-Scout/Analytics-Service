@@ -55,18 +55,20 @@ export const reviewHistory: readonly ReviewEvent[] = Object.freeze(
       status: 'submitted' as const,
       correctionApprovalPending: false,
     });
-    if (row.status === 'submitted') return [initial];
-    const resubmitted = row.status === 'resubmitted';
+    if (row.status === 'submitted' && row.id !== 'obs-09') return [initial];
+    // Resubmission lineage is represented via lifecycle history + correctionApprovalPending,
+    // NOT as a Review status (REV-BASELINE-01).
+    const isResubmissionLineage = row.id === 'obs-09';
     const current = Object.freeze({
       ...initial,
-      sequence: resubmitted ? 3 : 2,
+      sequence: isResubmissionLineage ? 3 : 2,
       effectiveOn:
         reportReferrals.find((referral) => referral.observationId === row.id)
-          ?.referredOn ?? addDays(row.observedOn, resubmitted ? 2 : 1),
+          ?.referredOn ?? addDays(row.observedOn, isResubmissionLineage ? 2 : 1),
       status: row.status,
-      correctionApprovalPending: resubmitted,
+      correctionApprovalPending: isResubmissionLineage,
     });
-    if (!resubmitted) return [initial, current];
+    if (!isResubmissionLineage) return [initial, current];
     return [
       initial,
       Object.freeze({

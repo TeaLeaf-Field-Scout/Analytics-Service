@@ -9,7 +9,7 @@ const count=(value:number):CellObject=>({t:'n',v:value});
 const rate=(value:number):CellObject=>({t:'n',v:value/100,z:'0.00%'});
 const text=(...values:string[])=>values.map(literal);
 const measures=(row:Metrics)=>[row.totalObservations,row.verified,row.awaitingReview,row.flagged,
-  row.countsByStatus.correction_requested,row.countsByStatus.referred,row.confirmedDiagnoses].map(count).concat(rate(row.verificationRatePercent));
+  row.countsByStatus.correction_requested,row.expertReferrals,row.confirmedDiagnoses].map(count).concat(rate(row.verificationRatePercent));
 export function makeWorkbook({meta,rows,totals}:EstateDataset):WorkBook {
   const book=utils.book_new();
   function append(name:string, cells:CellObject[][],widths:number[]){

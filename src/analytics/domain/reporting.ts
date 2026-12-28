@@ -9,12 +9,10 @@ const dateFormatter = new Intl.DateTimeFormat('en-CA', {
 
 export const REVIEW_STATUSES = [
   'submitted',
-  'resubmitted',
   'in_review',
   'verified',
   'flagged',
   'correction_requested',
-  'referred',
 ] as const;
 
 export type Granularity = 'day' | 'week' | 'month';
@@ -44,9 +42,7 @@ export function percentage(part: number, total: number): number {
 }
 
 export function openStatus(status: string): boolean {
-  return (
-    status === 'submitted' || status === 'resubmitted' || status === 'in_review'
-  );
+  return status === 'submitted' || status === 'in_review';
 }
 
 function bucketEnd(day: string, size: Granularity): string {

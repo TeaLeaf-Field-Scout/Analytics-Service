@@ -73,7 +73,7 @@ it('returns one report-safe row per authorized record across concurrent workspac
     ]);
   }
   expect(shared.rows.some(row => row.status === 'verified')).toBe(true);
-  expect(shared.rows.some(row => row.status === 'referred')).toBe(true);
+  expect(shared.rows.some(row => row.status === 'flagged')).toBe(true);
   expect(shared).not.toHaveProperty('nextCursor');
   expect(shared.estates.every(estate => !('suspectedByDisease' in estate))).toBe(true);
   const independent = await new AnalyticsReportsService(fixtures).read('observations', {}, { kind: 'fixture-only' });

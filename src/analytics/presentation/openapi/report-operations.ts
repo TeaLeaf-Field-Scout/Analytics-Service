@@ -178,7 +178,7 @@ const parameters: Record<Report, ParameterObject[]> = {
         REVIEW_STATUSES.join(', ') +
         '.',
       { ...text, default: REVIEW_STATUSES.join(',') },
-      'submitted,resubmitted',
+      'submitted,in_review',
     ),
     query(
       'measure',

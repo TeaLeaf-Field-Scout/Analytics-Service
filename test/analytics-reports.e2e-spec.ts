@@ -85,7 +85,7 @@ describe('Fixture Analytics reports (e2e)', () => {
       confirmedDiagnoses: 2,
       expertReferrals: 6,
       reviewed: 18,
-      countsByStatus: { resubmitted: 1 },
+      countsByStatus: { submitted: 9, flagged: 12 },
     });
     const stats = await request(app.getHttpServer())
       .get(prefix + 'observations?granularity=week')
@@ -117,7 +117,7 @@ describe('Fixture Analytics reports (e2e)', () => {
     });
     expect(queue.body.queue.rows).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ status: 'resubmitted', overdue: true }),
+        expect.objectContaining({ id: 'obs-09', status: 'submitted', overdue: true }),
       ]),
     );
   });

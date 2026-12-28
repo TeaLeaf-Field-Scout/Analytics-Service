@@ -63,10 +63,8 @@ export function countByBucket(
 export const OVERDUE_DAYS = 7;
 export const AGE_STATUSES = [
   'submitted',
-  'resubmitted',
   'in_review',
   'correction_requested',
-  'referred',
   'flagged',
 ] as const;
 

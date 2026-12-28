@@ -11,7 +11,7 @@ const ink=rgb(.122,.161,.216), forest=rgb(.106,.369,.125), green=rgb(.18,.49,.19
 const zone=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Colombo',dateStyle:'medium',timeStyle:'medium'});
 const time=(v:string)=>zone.format(new Date(v))+' (Asia/Colombo)';
 const metrics=(row:Metrics)=>[row.totalObservations,row.verified,row.awaitingReview,row.flagged,
-  row.countsByStatus.correction_requested,row.countsByStatus.referred,row.confirmedDiagnoses,
+  row.countsByStatus.correction_requested,row.expertReferrals,row.confirmedDiagnoses,
   displayRate(row.verificationRatePercent)].map(String);
 function wrap(text:string,font:PDFFont,size:number,width:number):string[]{
   const lines:string[]=[];

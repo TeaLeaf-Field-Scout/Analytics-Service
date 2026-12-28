@@ -3,7 +3,8 @@ export interface Metrics {
   verified: number;
   awaitingReview: number;
   flagged: number;
-  countsByStatus: { correction_requested: number; referred: number };
+  countsByStatus: { correction_requested: number };
+  expertReferrals: number;
   confirmedDiagnoses: number;
   verificationRatePercent: number;
 }
