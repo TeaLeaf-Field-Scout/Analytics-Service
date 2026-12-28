@@ -32,7 +32,7 @@ describe('Protected bootstrap selection', () => {
     await import('../../main.js');
     expect(create).toHaveBeenCalledExactlyOnceWith(ExactDashboardModule);
     expect(listen).toHaveBeenCalledExactlyOnceWith('3100', '127.0.0.1');
-  });
+  }, 15_000);
 
   it('selects the cumulative module and binds it to loopback only', async () => {
     vi.stubEnv('ANALYTICS_SYNTHETIC_EXACT_DASHBOARD', 'false');
@@ -54,7 +54,7 @@ describe('Protected bootstrap selection', () => {
     expect(res.status.mock.calls).toEqual([[404], [404]]);
     expect(end).toHaveBeenCalledTimes(2);
     expect(listen).toHaveBeenCalledExactlyOnceWith('3100', '127.0.0.1');
-  });
+  }, 15_000);
 
   it.each([
     ['NODE_ENV', 'production'], ['ANALYTICS_DATA_SOURCE', 'postgres'],

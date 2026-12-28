@@ -36,6 +36,33 @@ describe('Application routes (e2e)', () => {
       });
   });
 
+  it.each(['/health', '/api/v1/health'])('%s (GET)', async (path) => {
+    await request(app.getHttpServer())
+      .get(path)
+      .expect(200)
+      .expect('Cache-Control', 'private, no-store')
+      .expect('Content-Type', /application\/json/)
+      .expect({
+        status: 'ok',
+        service: 'analytics',
+        mode: 'fixture',
+      });
+  });
+
+  it('/ready (GET)', () => {
+    return request(app.getHttpServer())
+      .get('/ready')
+      .expect(200)
+      .expect('Cache-Control', 'private, no-store')
+      .expect('Content-Type', /application\/json/)
+      .expect({
+        status: 'ok',
+        service: 'analytics',
+        mode: 'fixture',
+        ready: true,
+      });
+  });
+
   afterEach(async () => {
     await app.close();
   });
