@@ -3,7 +3,7 @@ import type { EstateDataset, Metrics } from './contracts.mjs';
 export const notice='SYNTHETIC DEVELOPMENT REPORT — NOT FOR OPERATIONAL USE';
 const limitation='Trial uses the prepared reporting cohort. Confirmed diagnoses and observation review counts are separate.';
 const title='Estate Overview Report';
-const headings=['Estate ID','Estate name','Observations','Verified','Awaiting review','Flagged','Correction requested','Referred','Confirmed diagnoses','Verification rate'];
+const headings=['Estate ID','Estate name','Observations','Verified','Awaiting review','Flagged','Correction requested','Referrals','Confirmed diagnoses','Verification rate'];
 const literal=(value:string):CellObject=>({t:'s',v:value});
 const count=(value:number):CellObject=>({t:'n',v:value});
 const rate=(value:number):CellObject=>({t:'n',v:value/100,z:'0.00%'});

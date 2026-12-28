@@ -6,7 +6,7 @@ const paper:[number,number]=[841.89,595.28];
 const left=45, bottom=529;
 const widths=[185,82,63,79,58,76,60,74,74];
 const tableWidth=widths.reduce((sum,w)=>sum+w,0);
-const labels=['Estate','Observations','Verified','Awaiting review','Flagged','Correction req.','Referred','Confirmed dx','Verification'];
+const labels=['Estate','Observations','Verified','Awaiting review','Flagged','Correction req.','Referrals','Confirmed dx','Verification'];
 const ink=rgb(.122,.161,.216), forest=rgb(.106,.369,.125), green=rgb(.18,.49,.196), pale=rgb(.91,.961,.914), lineColor=rgb(.898,.906,.922);
 const zone=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Colombo',dateStyle:'medium',timeStyle:'medium'});
 const time=(v:string)=>zone.format(new Date(v))+' (Asia/Colombo)';
