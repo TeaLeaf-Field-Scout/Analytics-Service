@@ -38,7 +38,7 @@ export async function catalog(client) {
         SELECT r.nspname,r.relname,k.conname,k.contype,k.convalidated,k.condeferrable,k.condeferred,
                pg_get_constraintdef(k.oid) definition
         FROM relations r JOIN pg_constraint k ON k.conrelid=r.oid) k) constraints,
-      (SELECT jsonb_agg(to_jsonb(i) ORDER BY i.nspname,i.relname) FROM (
+      (SELECT jsonb_agg(to_jsonb(i) ORDER BY i.nspname,i.relname,i.definition) FROM (
         SELECT r.nspname,r.relname,i.indisvalid,i.indisready,i.indisunique,i.indisprimary,
           pg_get_indexdef(i.indexrelid) definition
         FROM relations r JOIN pg_index i ON i.indexrelid=r.oid) i) indexes,

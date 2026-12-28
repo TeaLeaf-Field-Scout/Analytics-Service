@@ -27,6 +27,7 @@ describe('SQL compatibility catalog snapshot, mocked', () => {
     expect(sql).toEqual(expect.stringContaining('attnotnull'));
     expect(sql).toEqual(expect.stringContaining('pg_get_constraintdef'));
     expect(sql).toEqual(expect.stringContaining('pg_get_indexdef'));
+    expect(sql).toEqual(expect.stringContaining('ORDER BY i.nspname,i.relname,i.definition'));
     expect(sql).toEqual(expect.stringContaining('pg_get_userbyid'));
   });
 
