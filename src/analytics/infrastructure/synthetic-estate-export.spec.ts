@@ -18,7 +18,7 @@ const credential = 'Bearer phase2h-allow';
 function sample(name = 'Authorized estate'): EstateDataset {
   const totals = {
     totalObservations: 4, verified: 1, awaitingReview: 2, flagged: 1, confirmedDiagnoses: 1,
-    verificationRatePercent: 25, countsByStatus: { correction_requested: 1, referred: 0 },
+    verificationRatePercent: 25, expertReferrals: 0, countsByStatus: { correction_requested: 1 },
   };
   return {
     totals, rows: [{ id: 'est-01', name, ...totals }],

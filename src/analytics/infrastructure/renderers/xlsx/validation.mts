@@ -25,7 +25,7 @@ function text(value:string,limit:number){
 }
 function metrics(row:Metrics){
   const counts=[row?.totalObservations,row?.verified,row?.awaitingReview,row?.flagged,
-    row?.countsByStatus?.correction_requested,row?.countsByStatus?.referred,row?.confirmedDiagnoses];
+    row?.countsByStatus?.correction_requested,row?.expertReferrals,row?.confirmedDiagnoses];
   // Excel preserves up to 15 significant decimal digits.
   if(!counts.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=999_999_999_999_999)||
     !Number.isFinite(row?.verificationRatePercent)||row.verificationRatePercent<0||row.verificationRatePercent>100)invalid();

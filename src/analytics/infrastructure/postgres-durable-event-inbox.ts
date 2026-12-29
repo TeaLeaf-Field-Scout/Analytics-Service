@@ -57,6 +57,18 @@ const UPSERT_EVENT_INBOX_SQL = `
   WHERE analytics_ingestion.event_inbox.outcome = 'version-gap'
 `;
 
+// Stale distinct eventIds may reuse an aggregate_version already recorded in event_inbox.
+// Use ON CONFLICT DO NOTHING so event_inbox_aggregate_version_uq does not fail the
+// stale check with SQLSTATE 23505; existing rows and watermarks remain untouched.
+const INSERT_STALE_EVENT_INBOX_SQL = `
+  INSERT INTO analytics_ingestion.event_inbox (
+    producer_id, event_id, event_type, event_version,
+    aggregate_type, aggregate_id, aggregate_version, previous_aggregate_version,
+    occurred_at, received_at, processed_at, correlation_id, payload_sha256, outcome
+  ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+  ON CONFLICT DO NOTHING
+`;
+
 const UPSERT_AGGREGATE_VERSION_SQL = `
   INSERT INTO analytics_ingestion.aggregate_versions (
     producer_id, aggregate_type, aggregate_id, current_version, predecessor_version, updated_at
@@ -196,7 +208,7 @@ export class PostgresDurableEventInbox {
           : 0;
 
         if (envelope.aggregateVersion <= currentVersion) {
-          await tx.query(UPSERT_EVENT_INBOX_SQL, [
+          await tx.query(INSERT_STALE_EVENT_INBOX_SQL, [
             envelope.producerId,
             envelope.eventId,
             envelope.eventType,

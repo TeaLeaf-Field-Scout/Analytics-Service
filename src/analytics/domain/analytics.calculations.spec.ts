@@ -25,19 +25,17 @@ describe('Analytics calculations', () => {
     const counts = countObservationsByStatus(practiceObservations);
 
     expect(counts).toEqual({
-      submitted: 8,
-      resubmitted: 1,
+      submitted: 9,
       in_review: 6,
       verified: 5,
-      flagged: 6,
+      flagged: 12,
       correction_requested: 1,
-      referred: 6,
     });
     expect(countObservations(practiceObservations)).toBe(33);
     expect(countVerifiedObservations(counts)).toBe(5);
     expect(countAwaitingReview(counts)).toBe(15);
     expect(countReviewedObservations(counts)).toBe(18);
-    expect(countFlaggedObservations(counts)).toBe(6);
+    expect(countFlaggedObservations(counts)).toBe(12);
     expect(countExpertReferrals(practiceReferrals)).toBe(6);
     expect(countConfirmedDiagnoses(practiceDiagnoses)).toBe(2);
   });
@@ -47,12 +45,10 @@ describe('Analytics calculations', () => {
 
     expect(counts).toEqual({
       submitted: 0,
-      resubmitted: 0,
       in_review: 0,
       verified: 0,
       flagged: 0,
       correction_requested: 0,
-      referred: 0,
     });
     expect(countObservations([])).toBe(0);
     expect(countVerifiedObservations(counts)).toBe(0);
@@ -65,19 +61,19 @@ describe('Analytics calculations', () => {
     expect(calculateFlagRate([])).toBe(0);
   });
 
-  it('counts a newly resubmitted observation as awaiting review', () => {
+  it('counts a newly submitted observation (correction resubmission lineage) as awaiting review', () => {
     const observations = [
       ...practiceObservations,
       {
         ...practiceObservations[0],
         id: 'test-resubmission',
-        status: 'resubmitted' as const,
+        status: 'submitted' as const,
       },
     ];
     const counts = countObservationsByStatus(observations);
 
     expect(countObservations(observations)).toBe(34);
-    expect(counts.resubmitted).toBe(2);
+    expect(counts.submitted).toBe(10);
     expect(countAwaitingReview(counts)).toBe(16);
     expect(countReviewedObservations(counts)).toBe(18);
     expect(countObservations(practiceObservations)).toBe(33);
@@ -85,7 +81,7 @@ describe('Analytics calculations', () => {
 
   it('calculates percentages using all observations as the denominator', () => {
     expect(calculateReviewRate(practiceObservations)).toBeCloseTo(54.54545);
-    expect(calculateFlagRate(practiceObservations)).toBeCloseTo(18.18182);
+    expect(calculateFlagRate(practiceObservations)).toBeCloseTo(36.36364);
   });
 
   it('counts confirmed diagnoses for an added catalog entry and excludes pending ones', () => {
@@ -156,10 +152,7 @@ describe('Analytics calculations', () => {
     expect(
       practiceReferrals.map(({ observationId }) => observationId).sort(),
     ).toEqual(
-      practiceObservations
-        .filter(({ status }) => status === 'referred')
-        .map(({ id }) => id)
-        .sort(),
+      ['obs-28', 'obs-29', 'obs-30', 'obs-31', 'obs-32', 'obs-33'],
     );
 
     for (const referral of practiceReferrals) {

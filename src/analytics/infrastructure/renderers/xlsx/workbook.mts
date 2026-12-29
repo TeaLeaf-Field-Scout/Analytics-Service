@@ -3,13 +3,13 @@ import type { EstateDataset, Metrics } from './contracts.mjs';
 export const notice='SYNTHETIC DEVELOPMENT REPORT — NOT FOR OPERATIONAL USE';
 const limitation='Trial uses the prepared reporting cohort. Confirmed diagnoses and observation review counts are separate.';
 const title='Estate Overview Report';
-const headings=['Estate ID','Estate name','Observations','Verified','Awaiting review','Flagged','Correction requested','Referred','Confirmed diagnoses','Verification rate'];
+const headings=['Estate ID','Estate name','Observations','Verified','Awaiting review','Flagged','Correction requested','Referrals','Confirmed diagnoses','Verification rate'];
 const literal=(value:string):CellObject=>({t:'s',v:value});
 const count=(value:number):CellObject=>({t:'n',v:value});
 const rate=(value:number):CellObject=>({t:'n',v:value/100,z:'0.00%'});
 const text=(...values:string[])=>values.map(literal);
 const measures=(row:Metrics)=>[row.totalObservations,row.verified,row.awaitingReview,row.flagged,
-  row.countsByStatus.correction_requested,row.countsByStatus.referred,row.confirmedDiagnoses].map(count).concat(rate(row.verificationRatePercent));
+  row.countsByStatus.correction_requested,row.expertReferrals,row.confirmedDiagnoses].map(count).concat(rate(row.verificationRatePercent));
 export function makeWorkbook({meta,rows,totals}:EstateDataset):WorkBook {
   const book=utils.book_new();
   function append(name:string, cells:CellObject[][],widths:number[]){

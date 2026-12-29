@@ -10,6 +10,9 @@ import {
 interface InboxRow {
   producer_id: string;
   event_id: string;
+  aggregate_type: string;
+  aggregate_id: string;
+  aggregate_version: number;
   payload_sha256: string;
   outcome: string;
   processed_at: string | null;
@@ -53,12 +56,50 @@ function createFakePgRunner(): {
             return { rows: row ? ([row] as unknown as TRow[]) : [] };
           }
           if (sql.includes('INSERT INTO analytics_ingestion.event_inbox')) {
-            const key = `${String(params[0])}:${String(params[1])}`;
+            const producerId = String(params[0]);
+            const eventId = String(params[1]);
+            const aggregateType = String(params[4]);
+            const aggregateId = String(params[5]);
+            const aggregateVersion = Number(params[6]);
+            const key = `${producerId}:${eventId}`;
             const prior = snapInbox.get(key);
+            const versionCollision = Array.from(snapInbox.values()).some(
+              (row) =>
+                row.producer_id === producerId &&
+                row.aggregate_type === aggregateType &&
+                row.aggregate_id === aggregateId &&
+                row.aggregate_version === aggregateVersion &&
+                row.event_id !== eventId,
+            );
+            if (sql.includes('ON CONFLICT DO NOTHING')) {
+              if (!prior && !versionCollision) {
+                snapInbox.set(key, {
+                  producer_id: producerId,
+                  event_id: eventId,
+                  aggregate_type: aggregateType,
+                  aggregate_id: aggregateId,
+                  aggregate_version: aggregateVersion,
+                  payload_sha256: String(params[12]),
+                  outcome: String(params[13]),
+                  processed_at: typeof params[10] === 'string' ? params[10] : null,
+                });
+              }
+              return { rows: [] };
+            }
+            if (versionCollision) {
+              const dupErr = new Error(
+                'duplicate key value violates unique constraint "event_inbox_aggregate_version_uq"',
+              ) as Error & { code?: string };
+              dupErr.code = '23505';
+              throw dupErr;
+            }
             if (!prior || prior.outcome === 'version-gap') {
               snapInbox.set(key, {
-                producer_id: String(params[0]),
-                event_id: String(params[1]),
+                producer_id: producerId,
+                event_id: eventId,
+                aggregate_type: aggregateType,
+                aggregate_id: aggregateId,
+                aggregate_version: aggregateVersion,
                 payload_sha256: String(params[12]),
                 outcome: String(params[13]),
                 processed_at: typeof params[10] === 'string' ? params[10] : null,
@@ -212,5 +253,25 @@ describe('PostgresDurableEventInbox (transactional SQL adapter, no live DB)', ()
     );
     expect(res.outcome).toBe('applied');
     expect(pg.inbox.get('prod-w:evt-wire-1')?.outcome).toBe('applied');
+  });
+
+  it('returns stale without hitting unique constraint 23505 when a distinct eventId reuses an applied aggregate_version', async () => {
+    const pg = createFakePgRunner();
+    const inbox = new PostgresDurableEventInbox(pg.runner, () => '2026-10-20T08:00:05.000Z');
+
+    const v1 = await inbox.ingest(makeEnv({ eventId: 'evt-1', aggregateVersion: 1 }), 'ds-1');
+    expect(v1.outcome).toBe('applied');
+    const watermarkBefore = { ...pg.watermarks.get('prod-1:ds-1')! };
+
+    const stale = await inbox.ingest(
+      makeEnv({ eventId: 'evt-stale-dup-ver', aggregateVersion: 1, payload: { a: 2 } }),
+      'ds-1',
+    );
+    expect(stale.outcome).toBe('stale');
+    expect(stale.eventId).toBe('evt-stale-dup-ver');
+    expect(pg.inbox.get('prod-1:evt-1')?.outcome).toBe('applied');
+    expect(pg.inbox.has('prod-1:evt-stale-dup-ver')).toBe(false);
+    expect(pg.versions.get('prod-1:sample:agg-1')?.current_version).toBe(1);
+    expect(pg.watermarks.get('prod-1:ds-1')).toEqual(watermarkBefore);
   });
 });

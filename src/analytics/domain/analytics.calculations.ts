@@ -19,12 +19,10 @@ export function countObservationsByStatus(
     },
     {
       submitted: 0,
-      resubmitted: 0,
       in_review: 0,
       verified: 0,
       flagged: 0,
       correction_requested: 0,
-      referred: 0,
     },
   );
 }
@@ -42,7 +40,7 @@ export function countVerifiedObservations(
 }
 
 export function countAwaitingReview(counts: ObservationStatusCounts): number {
-  return counts.submitted + counts.resubmitted + counts.in_review;
+  return counts.submitted + counts.in_review;
 }
 
 // Practice rule: these current statuses represent a recorded review outcome.
@@ -52,8 +50,7 @@ export function countReviewedObservations(
   return (
     counts.verified +
     counts.flagged +
-    counts.correction_requested +
-    counts.referred
+    counts.correction_requested
   );
 }
 

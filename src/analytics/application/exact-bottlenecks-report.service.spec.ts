@@ -99,7 +99,7 @@ it('uses one state, the source sequence tie-breaker and the pinned Colombo captu
     async readReports(request) {
       const data = await fixtures.readReports(request);
       const event = data.reviewHistory.find(row => row.observationId === 'obs-01')!;
-      const first = { ...event, effectiveOn: '2026-10-23', sequence: 2, status: 'resubmitted' as const };
+      const first = { ...event, effectiveOn: '2026-10-23', sequence: 2, status: 'correction_requested' as const };
       const current = { ...first, sequence: 3, status: 'in_review' as const, correctionApprovalPending: true };
       return { ...data, reviewHistory: [
         ...data.reviewHistory, current, first, current, { ...current, effectiveOn: '2026-10-25', status: 'verified' as const },
@@ -111,7 +111,7 @@ it('uses one state, the source sequence tie-breaker and the pinned Colombo captu
   expect(report.open).toBe(1);
   expect(report.pendingCorrectionApprovals).toBe(1);
   expect(report.averageOpenAgeDays).toBe(22);
-  expect(report.averageAgeByStatus).toMatchObject({ in_review: 22, resubmitted: null });
+  expect(report.averageAgeByStatus).toMatchObject({ in_review: 22, correction_requested: null });
   expect(report.queue.rows).toEqual([expect.objectContaining({ id: 'obs-01', status: 'in_review', ageDays: 22 })]);
   await expect(service.read({ ...day('2026-10-02'), version: report.meta.snapshotId }, one)).resolves.toEqual(report);
 });

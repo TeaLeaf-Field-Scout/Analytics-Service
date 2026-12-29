@@ -59,6 +59,13 @@ function suspectedCounts(
 export function estateOverview(context: ReportContext, query: ReportQueryDto) {
   const estateOf = (divisionId: string) =>
     context.divisionById.get(divisionId)?.estateId;
+  const divisionOfObservation = new Map(
+    context.captures.map((row) => [row.id, row.divisionId]),
+  );
+  const referralEstateOf = (observationId: string) => {
+    const divisionId = divisionOfObservation.get(observationId);
+    return divisionId ? estateOf(divisionId) : undefined;
+  };
   const rows = context.estates.map((estate) => {
     const captures = context.captures.filter(
       (row) => estateOf(row.divisionId) === estate.id,
@@ -66,6 +73,9 @@ export function estateOverview(context: ReportContext, query: ReportQueryDto) {
     return {
       ...estate,
       ...summarize(captures),
+      expertReferrals: context.selectedReferrals.filter(
+        (row) => referralEstateOf(row.observationId) === estate.id,
+      ).length,
       confirmedDiagnoses: context.confirmations.filter(
         (row) => estateOf(row.divisionId) === estate.id,
       ).length,
@@ -77,6 +87,7 @@ export function estateOverview(context: ReportContext, query: ReportQueryDto) {
     rows: sortedRows(rows, query),
     totals: {
       ...summarize(context.captures),
+      expertReferrals: context.selectedReferrals.length,
       confirmedDiagnoses: context.confirmations.length,
     },
   };

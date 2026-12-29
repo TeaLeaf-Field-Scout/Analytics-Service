@@ -231,7 +231,7 @@ export const observationReviewHistory = source.table(
     check('observation_review_history_ck_2', sql`sequence_no > 0`),
     check(
       'observation_review_history_ck_3',
-      sql`status IN ('submitted','resubmitted','in_review','verified','flagged','correction_requested','referred')`,
+      sql`status IN ('submitted','in_review','verified','flagged','correction_requested')`,
     ),
     index('observation_review_history_ix_1').on(
       t.observationId,

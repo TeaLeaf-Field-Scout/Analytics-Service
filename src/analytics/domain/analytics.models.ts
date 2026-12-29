@@ -1,12 +1,12 @@
 // Provisional practice models for synthetic data and local calculations.
+// Authoritative 5-status Review enum per REV-BASELINE-01.
+// Resubmission and referral are lifecycle/linkage metadata, NOT Review statuses.
 export type ObservationReviewStatus =
   | 'submitted'
-  | 'resubmitted'
   | 'in_review'
   | 'verified'
   | 'flagged'
-  | 'correction_requested'
-  | 'referred';
+  | 'correction_requested';
 
 export interface Estate {
   readonly id: string;

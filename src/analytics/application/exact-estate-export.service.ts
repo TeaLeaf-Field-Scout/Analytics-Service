@@ -73,9 +73,10 @@ function normalize(parsed: ReportQueryDto) {
 function metrics(row: Metrics): Metrics {
   return {
     totalObservations: row.totalObservations, verified: row.verified,
-    awaitingReview: row.awaitingReview, flagged: row.flagged, confirmedDiagnoses: row.confirmedDiagnoses,
+    awaitingReview: row.awaitingReview, flagged: row.flagged,
+    expertReferrals: row.expertReferrals, confirmedDiagnoses: row.confirmedDiagnoses,
     verificationRatePercent: row.verificationRatePercent,
-    countsByStatus: { correction_requested: row.countsByStatus.correction_requested, referred: row.countsByStatus.referred },
+    countsByStatus: { correction_requested: row.countsByStatus.correction_requested },
   };
 }
 

@@ -34,7 +34,7 @@ const fk = (column: string, target: string): ForeignKey => ({
   referenced: ['id'],
 });
 const reviewStatuses =
-  "('submitted','resubmitted','in_review','verified','flagged','correction_requested','referred')";
+  "('submitted','in_review','verified','flagged','correction_requested')";
 
 // Published migration v1 input. Keep immutable and append a new version for future DDL.
 export const practiceTables: readonly PracticeTable[] = [

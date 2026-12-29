@@ -73,7 +73,7 @@ describe('AnalyticsService', () => {
             id: 'obs-1',
             divisionId: 'div-1',
             observedOn: '2026-10-01',
-            status: 'resubmitted',
+            status: 'submitted',
           },
           {
             id: 'obs-2',

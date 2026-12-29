@@ -16,8 +16,8 @@ const text=(v:unknown,max:number):v is string=>typeof v==='string'&&v.length>0&&
 const instant=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(v)&&
   Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===(v.includes('.') ? v : v.slice(0,-1)+'.000Z');
 function validateMetrics(m:Metrics){
-  const values=[m?.totalObservations,m?.verified,m?.awaitingReview,m?.flagged,m?.confirmedDiagnoses,
-    m?.countsByStatus?.correction_requested,m?.countsByStatus?.referred];
+  const values=[m?.totalObservations,m?.verified,m?.awaitingReview,m?.flagged,m?.expertReferrals,m?.confirmedDiagnoses,
+    m?.countsByStatus?.correction_requested];
   if(!values.every(n=>Number.isInteger(n)&&n>=0&&n<=1e9)||
      !Number.isFinite(m?.verificationRatePercent)||m.verificationRatePercent<0||m.verificationRatePercent>100)invalid();
 }
