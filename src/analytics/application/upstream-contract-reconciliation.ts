@@ -97,6 +97,12 @@ export interface CatalogDiseaseRecord {
   readonly catalogVersion?: number;
 }
 
+export interface MappedCasesActiveCatalog {
+  readonly activeVersionNumber: number;
+  readonly activeVersionStatus: 'active';
+  readonly diseases: readonly CatalogDiseaseRecord[];
+}
+
 const UTC_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
 const DISEASE_ID_PATTERN = /^DIS-[A-Za-z0-9_-]+$/;
 
@@ -227,6 +233,81 @@ export function validateUnpaginatedCatalogDiseases(raw: unknown): readonly Catal
     );
   }
   return Object.freeze(records);
+}
+
+/**
+ * Pure compatibility mapper for `tealeaf-cases-service` (`8ea094a`)
+ * `GET /api/v1/catalog/diseases`, which returns unpaginated `DiseaseSummaryDto[]`
+ * using `name` instead of `displayName`. Fails closed on wrappers, duplicates, or invalid fields.
+ */
+export function mapCasesCatalogDiseasesDto(raw: unknown): readonly CatalogDiseaseRecord[] {
+  if (!Array.isArray(raw)) {
+    throw new Error('Cases catalog diseases DTO must be a full unpaginated array.');
+  }
+  const seen = new Set<string>();
+  const records: CatalogDiseaseRecord[] = [];
+  for (const entry of raw) {
+    if (!isPlainRecord(entry)) {
+      throw new Error('Cases catalog disease DTO entry must be a JSON object.');
+    }
+    const { diseaseId, name, status, catalogVersion } = entry;
+    if (!nonEmpty(diseaseId) || !DISEASE_ID_PATTERN.test(diseaseId)) {
+      throw new Error('Cases catalog diseaseId must use canonical DIS-* format.');
+    }
+    if (!nonEmpty(name)) {
+      throw new Error('Cases catalog disease name must be a non-empty trimmed string.');
+    }
+    if (status !== 'active' && status !== 'inactive') {
+      throw new Error('Cases catalog disease status must be "active" or "inactive".');
+    }
+    if (catalogVersion !== undefined && !positiveInt(catalogVersion)) {
+      throw new Error('Cases catalog disease catalogVersion must be a positive integer when provided.');
+    }
+    if (seen.has(diseaseId)) {
+      throw new Error(`Duplicate catalog diseaseId "${diseaseId}".`);
+    }
+    seen.add(diseaseId);
+    records.push(
+      Object.freeze({
+        diseaseId,
+        displayName: name,
+        status,
+        ...(catalogVersion !== undefined ? { catalogVersion } : {}),
+      }),
+    );
+  }
+  return Object.freeze(records);
+}
+
+/**
+ * Pure compatibility mapper for `tealeaf-cases-service` (`8ea094a`)
+ * `GET /api/v1/catalog/active`, which returns `{ activeVersion, diseases }` with
+ * `activeVersion.status` capitalized as `'Active'`. Normalizes `'Active'`/`'active'` to `'active'`.
+ */
+export function mapCasesActiveCatalogDto(raw: unknown): MappedCasesActiveCatalog {
+  if (!isPlainRecord(raw)) {
+    throw new Error('Cases active catalog DTO must be a JSON object.');
+  }
+  const { activeVersion, diseases } = raw;
+  if (!isPlainRecord(activeVersion)) {
+    throw new Error('Cases active catalog DTO requires an activeVersion object.');
+  }
+  const { versionNumber, status } = activeVersion;
+  if (!positiveInt(versionNumber)) {
+    throw new Error('Cases activeVersion.versionNumber must be a positive integer.');
+  }
+  if (status !== 'Active' && status !== 'active') {
+    throw new Error('Cases activeVersion.status must be "Active" or "active".');
+  }
+  const mappedDiseases = mapCasesCatalogDiseasesDto(diseases);
+  if (mappedDiseases.some((disease) => disease.status !== 'active')) {
+    throw new Error('Cases active catalog diseases must all have status "active".');
+  }
+  return Object.freeze({
+    activeVersionNumber: versionNumber,
+    activeVersionStatus: 'active' as const,
+    diseases: mappedDiseases,
+  });
 }
 
 /**

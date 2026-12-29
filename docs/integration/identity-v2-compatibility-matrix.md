@@ -43,3 +43,18 @@
 - `src/analytics/presentation/report-error.filter.ts`
 - `src/analytics/infrastructure/identity-v2-auth.spec.ts`
 - `src/analytics/application/exact-pair-authorization.spec.ts`
+
+---
+
+## Audited Findings — `identity-service` (`main` @ `fedf030`, 2026-12-29)
+
+Read-only audit against `https://github.com/TeaLeaf-Field-Scout/identity-service` (`main` @ `fedf030`) confirmed the following concrete mismatches blocking live Identity v2 integration. **No Analytics verifier guarantees were weakened (`jwks-rs256-verifier.ts` remains strictly `RS256`-only).**
+
+1. **Signing Algorithm & JWKS (`HS256` vs `RS256`):** `identity-service` signs access tokens with symmetric **`HS256`** (`JWT_SECRET`, base64url >= 32 bytes) in `src/infrastructure/security/jwt-token.service.ts`. There is **no `/.well-known/jwks.json` endpoint** and no RSA keypair generation/rotation in `src/`.
+2. **JWT `sub` Claim Semantics (UUID vs `USR-*`):** `sub` is validated against an internal **UUID** regex, not public `USR-*` Company User IDs.
+3. **Missing `role` and `nbf` Claims:** Issued JWT payloads contain `iat`, `exp`, `sid`, `jti`, `version`, `amr`, and optional `mfaVersion` (plus `iss`, `aud`, `sub`), with **no `role` claim** and **no `nbf` claim**. (`FIELD_WORKER` appends `'-mobile'` to `aud`.)
+4. **Analytics Permissions Not Active:** In `src/domain/permissions.ts`, both `analytics.report.read_scoped` and `analytics.estate.export_scoped` are currently marked **`status: 'approved'`** (not `'active'`), so `eligibleV1` denies them.
+5. **Isolated v2 Evaluator Is Test-Only & Review-Only:** `POST /api/v2/internal/authorization/evaluate` (`src/presentation/controllers/common-authorization.ts`) throws `'Isolated contract only'` outside `NODE_ENV=test`, is absent from `AppModule`, expects mTLS peer-cert authentication (`authenticate(connection: Socket)`), and `supported()` (`src/domain/evaluation.ts`) is closed strictly to `caller === 'Review'`.
+6. **Pair Cap Mismatch:** `identity-service` sets `maxPairs = 16` (`src/domain/evaluation.ts`) vs `MAX_AUTHORIZED_PAIRS = 100` in Analytics (`src/analytics/application/exact-pair-authorization.ts`).
+7. **Evaluator DTO Mismatch:** `identity-service` v2 expects `{ permission, scope/scopes }` and returns `{ decision: 'ALLOW' | 'DENY', subject, scopes, authorizationVersion, sessionExpiresAt, validUntil }`, whereas Analytics `IdentityV2Evaluator` posts `{ permission }` and parses `{ allowed: boolean, pairs: [{ estateId, divisionId }] }`.
+8. **CORS Header Gap:** `identity-service/src/main.ts` sets `allowedHeaders: ['Content-Type', 'Authorization', 'X-Correlation-Id']`, omitting **`Idempotency-Key`**.
